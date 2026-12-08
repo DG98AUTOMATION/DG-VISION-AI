@@ -4,7 +4,7 @@ import cv2
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QMainWindow,
+    QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow,
     QMessageBox, QPushButton, QSpinBox, QStatusBar, QToolBar, QVBoxLayout,
     QWidget, QInputDialog
 )
