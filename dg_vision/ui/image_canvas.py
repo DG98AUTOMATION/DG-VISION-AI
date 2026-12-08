@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtCore import Qt, QRectF, QPointF, Signal
 from PySide6.QtGui import QImage, QPainter, QPen, QBrush
 from PySide6.QtWidgets import QWidget
 
