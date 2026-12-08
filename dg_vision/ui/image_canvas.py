@@ -177,4 +177,4 @@ class ImageCanvas(QWidget):
                 painter.setBrush(QBrush(Qt.GlobalColor.yellow))
                 painter.drawEllipse(rect.bottomRight(), 5, 5)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawText(rect.topLeft() + __import__("PySide6").QtCore.QPointF(4, -5), roi.name)
+                painter.drawText(rect.topLeft() + QPointF(4, -5), roi.name)
