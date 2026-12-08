@@ -1,12 +1,12 @@
 import logging
 from pathlib import Path
+
 import cv2
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QSpinBox, QStatusBar, QToolBar, QVBoxLayout,
-    QWidget, QInputDialog
+    QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow, QMessageBox,
+    QPushButton, QSpinBox, QStatusBar, QToolBar, QVBoxLayout, QHBoxLayout,
+    QWidget,
 )
 
 from dg_vision.camera.opencv_camera import OpenCVCamera
@@ -34,7 +34,7 @@ class MainWindow(QMainWindow):
     def _build_ui(self):
         toolbar = QToolBar("Main")
         self.addToolBar(toolbar)
-        for label, slot in [
+        actions = [
             ("Open Image", self.open_image),
             ("Save Result", self.save_result),
             ("Start Camera", self.start_camera),
@@ -42,24 +42,27 @@ class MainWindow(QMainWindow):
             ("Capture", self.capture_frame),
             ("Save Recipe", self.save_recipe_dialog),
             ("Load Recipe", self.load_recipe_dialog),
-        ]:
+        ]
+        for label, callback in actions:
             action = QAction(label, self)
-            action.triggered.connect(slot)
+            action.triggered.connect(callback)
             toolbar.addAction(action)
 
         central = QWidget()
         root = QHBoxLayout(central)
         self.canvas = ImageCanvas()
+        self.canvas.roi_changed.connect(self.refresh_roi_label)
         root.addWidget(self.canvas, 1)
 
         side = QWidget()
-        side.setFixedWidth(260)
+        side.setFixedWidth(270)
         panel = QVBoxLayout(side)
         panel.addWidget(QLabel("<b>IMAGE PROCESSING</b>"))
         self.operation = QComboBox()
         self.operation.addItems(SUPPORTED_OPERATIONS)
         self.operation.currentTextChanged.connect(self.apply_processing)
         panel.addWidget(self.operation)
+
         panel.addWidget(QLabel("<b>CAMERA</b>"))
         form = QFormLayout()
         self.camera_index = QSpinBox()
@@ -67,10 +70,11 @@ class MainWindow(QMainWindow):
         self.camera_index.setValue(0)
         form.addRow("Device index", self.camera_index)
         panel.addLayout(form)
+
         panel.addWidget(QLabel("<b>REGIONS OF INTEREST</b>"))
-        add_roi = QPushButton("Add ROI")
-        add_roi.clicked.connect(self.add_roi)
-        panel.addWidget(add_roi)
+        draw_roi = QPushButton("Draw ROI (drag)")
+        draw_roi.clicked.connect(self.prepare_roi)
+        panel.addWidget(draw_roi)
         remove_roi = QPushButton("Remove Last ROI")
         remove_roi.clicked.connect(self.remove_roi)
         panel.addWidget(remove_roi)
@@ -78,6 +82,7 @@ class MainWindow(QMainWindow):
         self.roi_label.setWordWrap(True)
         panel.addWidget(self.roi_label)
         panel.addStretch(1)
+
         root.addWidget(side)
         self.setCentralWidget(central)
         self.setStatusBar(QStatusBar())
@@ -146,8 +151,10 @@ class MainWindow(QMainWindow):
 
     def stop_camera(self):
         if self.worker is not None:
-            self.worker.stop()
-            self.worker = None
+            worker = self.worker
+            worker.stop()
+            if not worker.isRunning():
+                self.worker = None
         self.statusBar().showMessage("Camera stopped")
 
     def capture_frame(self):
@@ -160,28 +167,26 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Capture error", str(exc))
 
-    def add_roi(self):
+    def prepare_roi(self):
         if self.source_image is None:
             QMessageBox.information(self, "ROI", "Open an image or start the camera first.")
             return
-        h, w = self.source_image.shape[:2]
-        name, ok = QInputDialog.getText(self, "Add ROI", "ROI name:")
-        if not ok:
-            return
-        name = name.strip() or f"ROI {len(self.rois) + 1}"
-        self.rois.append(Roi(name, w // 4, h // 4, w // 2, h // 2))
-        self.canvas.set_rois(self.rois)
+        self.statusBar().showMessage(
+            "Drag on an empty image area to draw ROI; drag inside an ROI to move it; "
+            "drag its yellow corner to resize."
+        )
+
+    def refresh_roi_label(self):
+        self.rois = self.canvas.rois
         self.roi_label.setText("\n".join(
             f"{r.name}: ({r.x}, {r.y}) {r.width}x{r.height}" for r in self.rois
-        ))
+        ) or "No ROI")
 
     def remove_roi(self):
         if self.rois:
             self.rois.pop()
             self.canvas.set_rois(self.rois)
-            self.roi_label.setText("\n".join(
-                f"{r.name}: ({r.x}, {r.y}) {r.width}x{r.height}" for r in self.rois
-            ) or "No ROI")
+            self.refresh_roi_label()
 
     def _recipe(self):
         return Recipe(
@@ -214,9 +219,7 @@ class MainWindow(QMainWindow):
             self.camera_index.setValue(recipe.camera_index)
             self.rois = recipe.rois
             self.canvas.set_rois(self.rois)
-            self.roi_label.setText("\n".join(
-                f"{r.name}: ({r.x}, {r.y}) {r.width}x{r.height}" for r in self.rois
-            ) or "No ROI")
+            self.refresh_roi_label()
             self.statusBar().showMessage(f"Recipe loaded: {recipe.name}")
             self.apply_processing(self.operation.currentText())
         except Exception as exc:
