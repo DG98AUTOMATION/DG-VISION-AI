@@ -1,4 +1,4 @@
-name: Build DG Vision Studio AI Windows EXE
+name: Build and Test DG Vision Studio AI Windows EXE
 
 on:
   workflow_dispatch:
@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  build-and-test:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -32,16 +33,22 @@ jobs:
       - name: Compile check
         run: python -m compileall -q dg_vision main.py
 
-      - name: Run tests
+      - name: Run unit tests
         run: python -m pytest -q
 
       - name: Build Windows application
         run: pyinstaller --noconfirm --clean --windowed --onedir --name DG-Vision-Studio-AI main.py
 
+      - name: Smoke test packaged EXE
+        shell: pwsh
+        run: ./scripts/smoke_test_exe.ps1
+
       - name: Package application folder
+        if: success()
         run: Compress-Archive -Path dist/DG-Vision-Studio-AI/* -DestinationPath DG-Vision-Studio-AI-Windows-x64.zip
 
-      - name: Upload EXE artifact
+      - name: Upload tested EXE artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: DG-Vision-Studio-AI-Windows-x64
