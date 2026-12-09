@@ -33,7 +33,9 @@ jobs:
       - name: Compile check
         run: python -m compileall -q dg_vision main.py
 
-      - name: Run unit tests
+      - name: Run unit and GUI integration tests
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
 
       - name: Build Windows application
