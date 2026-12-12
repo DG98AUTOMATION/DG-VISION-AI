@@ -73,7 +73,7 @@ class DatasetManager:
         sample_id = sample_id or "sample"
         candidate = sample_id
         counter = 1
-        while (self.all_images / f"{candidate}{image.suffix.lower()}").exists():
+        while any(self.all_images.glob(f"{candidate}.*")) or (self.all_labels / f"{candidate}.txt").exists():
             candidate = f"{sample_id}_{counter:04d}"
             counter += 1
         image_target = self.all_images / f"{candidate}{image.suffix.lower()}"
