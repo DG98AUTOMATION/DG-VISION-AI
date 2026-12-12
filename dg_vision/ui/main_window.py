@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from dg_vision.ai.inference import OnnxDetectionEngine, annotate_detections
+from dg_vision.ai.model_registry import ModelRegistry
 from dg_vision.camera.opencv_camera import OpenCVCamera
 from dg_vision.camera.worker import CameraWorker
 from dg_vision.core.models import Recipe, Roi
@@ -28,6 +30,9 @@ class MainWindow(QMainWindow):
         self.source_image = None
         self.rois: list[Roi] = []
         self.worker: CameraWorker | None = None
+        self.model_registry = ModelRegistry()
+        self.ai_engine: OnnxDetectionEngine | None = None
+        self.ai_model_name: str | None = None
         self._build_ui()
 
     def _build_ui(self):
@@ -41,6 +46,8 @@ class MainWindow(QMainWindow):
             ("Capture", self.capture_frame),
             ("Save Recipe", self.save_recipe_dialog),
             ("Load Recipe", self.load_recipe_dialog),
+            ("Load AI Model", self.load_ai_model),
+            ("Run AI", self.run_ai_inference),
         ]
         for label, callback in actions:
             action = QAction(label, self)
@@ -225,6 +232,47 @@ class MainWindow(QMainWindow):
             self.apply_processing(self.operation.currentText())
         except Exception as exc:
             QMessageBox.critical(self, "Recipe", str(exc))
+
+    def load_ai_model(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load ONNX model", "", "ONNX model (*.onnx)"
+        )
+        if not path:
+            return
+        try:
+            labels_path = Path(path).with_suffix(".labels.txt")
+            info = self.model_registry.register(
+                path, labels_path=labels_path if labels_path.is_file() else None
+            )
+            self.ai_engine = OnnxDetectionEngine(
+                self.model_registry.resolve(info),
+                confidence=info.confidence,
+                iou_threshold=info.iou_threshold,
+            )
+            self.ai_model_name = info.name
+            self.statusBar().showMessage(f"AI model loaded: {info.name}")
+        except Exception as exc:
+            log.exception("Could not load ONNX model")
+            QMessageBox.critical(self, "AI model", str(exc))
+
+    def run_ai_inference(self):
+        if self.ai_engine is None:
+            QMessageBox.information(self, "AI inference", "Load an ONNX model first.")
+            return
+        if self.source_image is None:
+            QMessageBox.information(self, "AI inference", "Open an image or start the camera first.")
+            return
+        try:
+            result = self.ai_engine.predict(self.source_image)
+            annotated = annotate_detections(self.source_image, result.detections)
+            self._display(annotated)
+            self.statusBar().showMessage(
+                f"AI: {len(result.detections)} detections | "
+                f"{result.inference_ms:.1f} ms | {self.ai_model_name}"
+            )
+        except Exception as exc:
+            log.exception("AI inference failed")
+            QMessageBox.critical(self, "AI inference", str(exc))
 
     def closeEvent(self, event):
         self.stop_camera()
