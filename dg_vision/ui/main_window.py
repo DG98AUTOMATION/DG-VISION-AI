@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from dg_vision.ai.inference import OnnxDetectionEngine, annotate_detections
+from dg_vision.ai.worker import AIInferenceWorker
 from dg_vision.ai.model_registry import ModelRegistry
 from dg_vision.plc.worker import PlcReadWorker
 from dg_vision.utils.diagnostics import export_diagnostics
@@ -42,6 +43,8 @@ class MainWindow(QMainWindow):
         self.plc_worker: PlcReadWorker | None = None
         self.ai_engine: OnnxDetectionEngine | None = None
         self.ai_model_name: str | None = None
+        self.ai_worker: AIInferenceWorker | None = None
+        self.ai_input_image = None
         self._build_ui()
 
     def _build_ui(self):
@@ -295,45 +298,27 @@ class MainWindow(QMainWindow):
         if self.source_image is None:
             QMessageBox.information(self, "AI inference", "Open an image or start the camera first.")
             return
-        try:
-            result = self.ai_engine.predict(self.source_image)
-            annotated = annotate_detections(self.source_image, result.detections)
-            self._display(annotated)
-            self.statusBar().showMessage(
-                f"AI: {len(result.detections)} detections | "
-                f"{result.inference_ms:.1f} ms | {self.ai_model_name}"
-            )
-        except Exception as exc:
-            log.exception("AI inference failed")
-            QMessageBox.critical(self, "AI inference", str(exc))
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            return
+        self.ai_input_image = self.source_image.copy()
+        self.ai_worker = AIInferenceWorker(self.ai_engine, self.ai_input_image, self)
+        self.ai_worker.completed.connect(self.on_ai_inference_completed)
+        self.ai_worker.failed.connect(self.on_ai_inference_failed)
+        self.ai_worker.start()
+        self.statusBar().showMessage("AI inference running...")
 
-    def read_plc_words(self):
-        host = self.plc_host.text().strip()
-        if not host:
-            QMessageBox.information(self, "PLC", "Enter the PLC IP address first.")
-            return
-        if self.plc_worker is not None and self.plc_worker.isRunning():
-            return
-        self.plc_read_button.setEnabled(False)
-        self.plc_worker = PlcReadWorker(
-            host, self.plc_port.value(), self.plc_address.value(), self.plc_count.value(), self
+    def on_ai_inference_completed(self, result):
+        annotated = annotate_detections(self.ai_input_image, result.detections)
+        self._display(annotated)
+        self.statusBar().showMessage(
+            f"AI: {len(result.detections)} detections | "
+            f"{result.inference_ms:.1f} ms | {self.ai_model_name}"
         )
-        self.plc_worker.completed.connect(self.on_plc_read_completed)
-        self.plc_worker.failed.connect(self.on_plc_read_failed)
-        self.plc_worker.finished.connect(lambda: self.plc_read_button.setEnabled(True))
-        self.plc_worker.start()
-        self.statusBar().showMessage("Reading PLC D registers...")
 
-    def on_plc_read_completed(self, values):
-        address = self.plc_address.value()
-        message = f"D{address}: " + ", ".join(str(value) for value in values)
-        self.statusBar().showMessage(message)
-        log.info("PLC read completed: %s", message)
-
-    def on_plc_read_failed(self, message):
-        self.statusBar().showMessage("PLC read failed")
-        log.warning("PLC read failed: %s", message)
-        QMessageBox.warning(self, "PLC read", message)
+    def on_ai_inference_failed(self, message):
+        self.statusBar().showMessage("AI inference failed")
+        log.error("AI inference failed: %s", message)
+        QMessageBox.critical(self, "AI inference", message)
 
     def analyze_rois(self):
         if self.source_image is None:
@@ -381,4 +366,6 @@ class MainWindow(QMainWindow):
         self.stop_camera()
         if self.plc_worker is not None and self.plc_worker.isRunning():
             self.plc_worker.wait(3000)
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.ai_worker.wait(5000)
         event.accept()
