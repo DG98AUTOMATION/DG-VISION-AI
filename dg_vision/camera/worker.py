@@ -38,6 +38,7 @@ class CameraWorker(QThread):
                 if ok and frame is not None:
                     failures = 0
                     self.frame_ready.emit(frame)
+                    time.sleep(0.001)
                 else:
                     failures += 1
                     if failures >= self.max_consecutive_failures:
