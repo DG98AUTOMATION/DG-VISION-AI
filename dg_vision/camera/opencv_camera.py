@@ -1,5 +1,8 @@
+import platform
+
 import cv2
 import numpy as np
+
 from dg_vision.camera.base import CameraBase
 
 
@@ -11,9 +14,12 @@ class OpenCVCamera(CameraBase):
         self.capture: cv2.VideoCapture | None = None
 
     def open(self) -> bool:
-        # CAP_DSHOW is preferred on Windows; use the default backend elsewhere.
-        if hasattr(cv2, "CAP_DSHOW"):
+        # DirectShow is preferred on Windows; use the platform default elsewhere.
+        if platform.system() == "Windows" and hasattr(cv2, "CAP_DSHOW"):
             cap = cv2.VideoCapture(self.index, cv2.CAP_DSHOW)
+            if not cap.isOpened():
+                cap.release()
+                cap = cv2.VideoCapture(self.index)
         else:
             cap = cv2.VideoCapture(self.index)
         if not cap.isOpened():
@@ -21,6 +27,8 @@ class OpenCVCamera(CameraBase):
             return False
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        if hasattr(cv2, "CAP_PROP_BUFFERSIZE"):
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.capture = cap
         return True
 
