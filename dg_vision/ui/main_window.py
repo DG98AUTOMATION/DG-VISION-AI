@@ -1,3 +1,4 @@
+import json
 import logging
 from pathlib import Path
 
@@ -6,13 +7,15 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow, QMessageBox,
     QPushButton, QSpinBox, QStatusBar, QToolBar, QVBoxLayout, QHBoxLayout,
-    QWidget, QLineEdit,
+    QWidget, QLineEdit, QInputDialog,
 )
 
 from dg_vision.ai.inference import OnnxDetectionEngine, annotate_detections
 from dg_vision.ai.worker import AIInferenceWorker
 from dg_vision.ai.model_registry import ModelRegistry
 from dg_vision.plc.worker import PlcReadWorker
+from dg_vision.training.dataset import DatasetManager
+from dg_vision.training.worker import TrainingWorker
 from dg_vision.utils.diagnostics import export_diagnostics
 from dg_vision.vision.inspection import analyze_roi
 from dg_vision.utils.paths import get_app_data_dir
@@ -45,6 +48,7 @@ class MainWindow(QMainWindow):
         self.ai_model_name: str | None = None
         self.ai_worker: AIInferenceWorker | None = None
         self.ai_input_image = None
+        self.training_worker: TrainingWorker | None = None
         self._build_ui()
 
     def _build_ui(self):
@@ -60,6 +64,9 @@ class MainWindow(QMainWindow):
             ("Load Recipe", self.load_recipe_dialog),
             ("Load AI Model", self.load_ai_model),
             ("Run AI", self.run_ai_inference),
+            ("Import Dataset Sample", self.import_dataset_sample),
+            ("Prepare Dataset", self.prepare_dataset),
+            ("Train YOLO", self.start_training),
             ("Analyze ROIs", self.analyze_rois),
             ("Export Diagnostics", self.export_diagnostics_dialog),
         ]
@@ -320,6 +327,105 @@ class MainWindow(QMainWindow):
         log.error("AI inference failed: %s", message)
         QMessageBox.critical(self, "AI inference", message)
 
+    def _get_dataset_manager(self):
+        dataset_dir = self.app_data_dir / "datasets" / "default"
+        class_file = dataset_dir / "classes.json"
+        if class_file.is_file():
+            try:
+                classes = json.loads(class_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Dataset", f"Cannot read classes.json: {exc}")
+                return None
+        else:
+            text, accepted = QInputDialog.getText(
+                self, "Dataset classes", "Enter class names separated by commas:",
+                text="defect, good",
+            )
+            if not accepted:
+                return None
+            classes = [name.strip() for name in text.split(",") if name.strip()]
+            if not classes:
+                QMessageBox.warning(self, "Dataset", "Enter at least one class name.")
+                return None
+            dataset_dir.mkdir(parents=True, exist_ok=True)
+            class_file.write_text(
+                json.dumps(classes, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        try:
+            return DatasetManager(dataset_dir, classes)
+        except Exception as exc:
+            QMessageBox.warning(self, "Dataset", str(exc))
+            return None
+
+    def import_dataset_sample(self):
+        image_path, _ = QFileDialog.getOpenFileName(
+            self, "Select training image", "",
+            "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)",
+        )
+        if not image_path:
+            return
+        label_path, _ = QFileDialog.getOpenFileName(
+            self, "Select YOLO label", str(Path(image_path).parent), "YOLO label (*.txt)"
+        )
+        if not label_path:
+            return
+        manager = self._get_dataset_manager()
+        if manager is None:
+            return
+        try:
+            sample = manager.add_sample(image_path, label_path)
+            self.statusBar().showMessage(f"Dataset sample imported: {sample.sample_id}")
+        except Exception as exc:
+            log.exception("Dataset import failed")
+            QMessageBox.warning(self, "Dataset import", str(exc))
+
+    def prepare_dataset(self):
+        manager = self._get_dataset_manager()
+        if manager is None:
+            return
+        try:
+            split = manager.create_split(validation_ratio=0.2, seed=42)
+            yaml_path = manager.export_yaml()
+            QMessageBox.information(
+                self, "Dataset ready",
+                f"Training images: {split['train']}\n"
+                f"Validation images: {split['val']}\n\n"
+                f"Dataset config: {yaml_path}",
+            )
+            self.statusBar().showMessage("YOLO dataset prepared")
+        except Exception as exc:
+            QMessageBox.warning(self, "Dataset", str(exc))
+
+    def start_training(self):
+        if self.training_worker is not None and self.training_worker.isRunning():
+            return
+        dataset_yaml = self.app_data_dir / "datasets" / "default" / "data.yaml"
+        if not dataset_yaml.is_file():
+            QMessageBox.information(self, "Training", "Prepare a dataset before training.")
+            return
+        model_path, _ = QFileDialog.getOpenFileName(
+            self, "Select local YOLO weights", "", "YOLO weights (*.pt *.yaml)"
+        )
+        if not model_path:
+            return
+        self.training_worker = TrainingWorker(model_path, dataset_yaml, self)
+        self.training_worker.completed.connect(self.on_training_completed)
+        self.training_worker.failed.connect(self.on_training_failed)
+        self.training_worker.start()
+        self.statusBar().showMessage("YOLO training started (CPU, 50 epochs)...")
+
+    def on_training_completed(self, result):
+        self.statusBar().showMessage("YOLO training completed")
+        QMessageBox.information(
+            self, "Training completed",
+            "Training finished. Check the dataset runs folder for weights and metrics.",
+        )
+
+    def on_training_failed(self, message):
+        self.statusBar().showMessage("YOLO training failed")
+        log.error("YOLO training failed: %s", message)
+        QMessageBox.warning(self, "Training", message)
+
     def analyze_rois(self):
         if self.source_image is None:
             QMessageBox.information(self, "ROI analysis", "Open an image or start the camera first.")
@@ -362,6 +468,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Diagnostics", str(exc))
 
     def closeEvent(self, event):
+        if self.training_worker is not None and self.training_worker.isRunning():
+            QMessageBox.warning(self, "Training", "Wait for the training job to finish before closing the application.")
+            event.ignore()
+            return
         self.settings.setValue("camera_index", self.camera_index.value())
         self.stop_camera()
         if self.plc_worker is not None and self.plc_worker.isRunning():
