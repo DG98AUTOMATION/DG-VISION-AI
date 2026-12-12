@@ -129,6 +129,9 @@ class MainWindow(QMainWindow):
         self.plc_read_button = QPushButton("Read PLC D registers")
         self.plc_read_button.clicked.connect(self.read_plc_words)
         panel.addWidget(self.plc_read_button)
+        self.plc_result_label = QLabel("PLC: not connected")
+        self.plc_result_label.setWordWrap(True)
+        panel.addWidget(self.plc_result_label)
 
         panel.addWidget(QLabel("<b>REGIONS OF INTEREST</b>"))
         draw_roi = QPushButton("Draw ROI (drag)")
@@ -478,10 +481,12 @@ class MainWindow(QMainWindow):
         address = self.plc_address.value()
         message = f"D{address}: " + ", ".join(str(value) for value in values)
         self.statusBar().showMessage(message)
+        self.plc_result_label.setText(message)
         log.info("PLC read completed: %s", message)
 
     def on_plc_read_failed(self, message):
         self.statusBar().showMessage("PLC read failed")
+        self.plc_result_label.setText(f"PLC error: {message}")
         log.warning("PLC read failed: %s", message)
         QMessageBox.warning(self, "PLC read", message)
 
