@@ -97,7 +97,15 @@ class MainWindow(QMainWindow):
         self.camera_index = QSpinBox()
         self.camera_index.setRange(0, 16)
         self.camera_index.setValue(int(self.settings.value("camera_index", 0)))
+        self.camera_width = QSpinBox()
+        self.camera_width.setRange(160, 7680)
+        self.camera_width.setValue(int(self.settings.value("camera_width", 1280)))
+        self.camera_height = QSpinBox()
+        self.camera_height.setRange(120, 4320)
+        self.camera_height.setValue(int(self.settings.value("camera_height", 720)))
         form.addRow("Device index", self.camera_index)
+        form.addRow("Width", self.camera_width)
+        form.addRow("Height", self.camera_height)
         panel.addLayout(form)
 
         panel.addWidget(QLabel("<b>MITSUBISHI PLC (READ ONLY)</b>"))
@@ -187,7 +195,11 @@ class MainWindow(QMainWindow):
     def start_camera(self):
         if self.worker is not None and self.worker.isRunning():
             return
-        camera = OpenCVCamera(index=self.camera_index.value())
+        camera = OpenCVCamera(
+            index=self.camera_index.value(),
+            width=self.camera_width.value(),
+            height=self.camera_height.value(),
+        )
         self.worker = CameraWorker(camera, self)
         self.worker.frame_ready.connect(self.on_camera_frame)
         self.worker.camera_error.connect(self.on_camera_error)
@@ -520,6 +532,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.settings.setValue("camera_index", self.camera_index.value())
+        self.settings.setValue("camera_width", self.camera_width.value())
+        self.settings.setValue("camera_height", self.camera_height.value())
         self.stop_camera()
         if self.worker is not None and self.worker.isRunning():
             QMessageBox.warning(self, "Camera", "The camera driver is still responding. Wait for it to stop before closing.")
