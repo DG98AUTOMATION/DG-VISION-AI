@@ -526,7 +526,13 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         if self.plc_worker is not None and self.plc_worker.isRunning():
-            self.plc_worker.wait(3000)
+            if not self.plc_worker.wait(3000):
+                QMessageBox.warning(self, "PLC", "Wait for the PLC request to finish before closing.")
+                event.ignore()
+                return
         if self.ai_worker is not None and self.ai_worker.isRunning():
-            self.ai_worker.wait(5000)
+            if not self.ai_worker.wait(5000):
+                QMessageBox.warning(self, "AI", "Wait for inference to finish before closing.")
+                event.ignore()
+                return
         event.accept()
