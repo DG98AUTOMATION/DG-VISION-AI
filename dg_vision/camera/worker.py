@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 
 from PySide6.QtCore import QThread, Signal
@@ -16,12 +17,15 @@ class CameraWorker(QThread):
                  max_consecutive_failures: int = 50, retry_delay: float = 0.02):
         super().__init__(parent)
         self.camera = camera
-        self._running = False
+        self._stop_event = threading.Event()
         self.max_consecutive_failures = max(1, int(max_consecutive_failures))
         self.retry_delay = max(0.0, float(retry_delay))
 
+    def start(self, priority=QThread.Priority.InheritPriority):
+        self._stop_event.clear()
+        super().start(priority)
+
     def run(self) -> None:
-        self._running = True
         failures = 0
         try:
             if not self.camera.open():
@@ -29,7 +33,7 @@ class CameraWorker(QThread):
                     "Could not open camera. Check the camera index and connection."
                 )
                 return
-            while self._running:
+            while not self._stop_event.is_set():
                 ok, frame = self.camera.read()
                 if ok and frame is not None:
                     failures = 0
@@ -47,10 +51,9 @@ class CameraWorker(QThread):
             log.exception("Camera worker failed")
             self.camera_error.emit(str(exc))
         finally:
-            self._running = False
             self.camera.close()
 
     def stop(self, timeout_ms: int = 4000) -> bool:
-        self._running = False
+        self._stop_event.set()
         self.wait(timeout_ms)
         return not self.isRunning()
