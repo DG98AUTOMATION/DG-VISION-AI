@@ -19,6 +19,7 @@ from dg_vision.training.worker import TrainingWorker
 from dg_vision.utils.diagnostics import export_diagnostics
 from dg_vision.vision.inspection import analyze_roi
 from dg_vision.utils.paths import get_app_data_dir
+from dg_vision.camera.harvesters_camera import HarvestersCamera
 from dg_vision.camera.opencv_camera import OpenCVCamera
 from dg_vision.camera.worker import CameraWorker
 from dg_vision.core.models import Recipe, Roi
@@ -58,6 +59,7 @@ class MainWindow(QMainWindow):
             ("Open Image", self.open_image),
             ("Save Result", self.save_result),
             ("Start Camera", self.start_camera),
+            ("Start GenICam", self.start_genicam_camera),
             ("Stop Camera", self.stop_camera),
             ("Capture", self.capture_frame),
             ("Save Recipe", self.save_recipe_dialog),
@@ -191,6 +193,21 @@ class MainWindow(QMainWindow):
         self.worker.camera_error.connect(self.on_camera_error)
         self.worker.start()
         self.statusBar().showMessage("Starting camera...")
+
+    def start_genicam_camera(self):
+        if self.worker is not None and self.worker.isRunning():
+            return
+        cti_path, _ = QFileDialog.getOpenFileName(
+            self, "Select camera GenTL Producer", "", "GenTL Producer (*.cti)"
+        )
+        if not cti_path:
+            return
+        camera = HarvestersCamera(cti_path, index=self.camera_index.value())
+        self.worker = CameraWorker(camera, self)
+        self.worker.frame_ready.connect(self.on_camera_frame)
+        self.worker.camera_error.connect(self.on_camera_error)
+        self.worker.start()
+        self.statusBar().showMessage("Starting GenICam camera...")
 
     def on_camera_frame(self, frame):
         self.source_image = frame.copy()
