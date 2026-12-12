@@ -13,6 +13,7 @@ from dg_vision.ai.inference import OnnxDetectionEngine, annotate_detections
 from dg_vision.ai.model_registry import ModelRegistry
 from dg_vision.plc.worker import PlcReadWorker
 from dg_vision.utils.diagnostics import export_diagnostics
+from dg_vision.vision.inspection import analyze_roi
 from dg_vision.utils.paths import get_app_data_dir
 from dg_vision.camera.opencv_camera import OpenCVCamera
 from dg_vision.camera.worker import CameraWorker
@@ -56,6 +57,7 @@ class MainWindow(QMainWindow):
             ("Load Recipe", self.load_recipe_dialog),
             ("Load AI Model", self.load_ai_model),
             ("Run AI", self.run_ai_inference),
+            ("Analyze ROIs", self.analyze_rois),
             ("Export Diagnostics", self.export_diagnostics_dialog),
         ]
         for label, callback in actions:
@@ -332,6 +334,33 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("PLC read failed")
         log.warning("PLC read failed: %s", message)
         QMessageBox.warning(self, "PLC read", message)
+
+    def analyze_rois(self):
+        if self.source_image is None:
+            QMessageBox.information(self, "ROI analysis", "Open an image or start the camera first.")
+            return
+        if not self.rois:
+            QMessageBox.information(self, "ROI analysis", "Draw at least one ROI first.")
+            return
+        lines = []
+        try:
+            for roi in self.rois:
+                if not roi.enabled:
+                    continue
+                metrics = analyze_roi(
+                    self.source_image, roi.x, roi.y, roi.width, roi.height
+                )
+                lines.append(
+                    f"{roi.name}: {metrics.width_px}x{metrics.height_px}px | "
+                    f"Area {metrics.area_px}px | Mean {metrics.mean_intensity:.1f} | "
+                    f"Edges {metrics.edge_density:.1%}"
+                )
+            report = "\n".join(lines) if lines else "No enabled ROI."
+            self.statusBar().showMessage("ROI analysis completed")
+            QMessageBox.information(self, "ROI analysis", report)
+        except Exception as exc:
+            log.exception("ROI analysis failed")
+            QMessageBox.warning(self, "ROI analysis", str(exc))
 
     def export_diagnostics_dialog(self):
         default_path = self.app_data_dir / "diagnostics.json"
