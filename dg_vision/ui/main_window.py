@@ -1,11 +1,12 @@
 import logging
 from pathlib import Path
 
+from PySide6.QtCore import QSettings
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow, QMessageBox,
     QPushButton, QSpinBox, QStatusBar, QToolBar, QVBoxLayout, QHBoxLayout,
-    QWidget, QLineEdit, QSettings,
+    QWidget, QLineEdit,
 )
 
 from dg_vision.ai.inference import OnnxDetectionEngine, annotate_detections
