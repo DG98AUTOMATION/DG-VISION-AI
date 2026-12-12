@@ -20,9 +20,9 @@ class TrainingWorker(QThread):
             result = train_yolo(
                 self.model_path,
                 self.data_yaml,
-                epochs=100,
+                epochs=50,
                 image_size=640,
-                batch=8,
+                batch=4,
                 project=Path(self.data_yaml).parent / "runs",
                 name="dg_vision",
                 device="cpu",
