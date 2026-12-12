@@ -1,7 +1,6 @@
 import logging
 from pathlib import Path
 
-import cv2
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow, QMessageBox,
@@ -14,7 +13,7 @@ from dg_vision.camera.worker import CameraWorker
 from dg_vision.core.models import Recipe, Roi
 from dg_vision.core.processor import SUPPORTED_OPERATIONS, process_image
 from dg_vision.core.recipe_store import load_recipe, save_recipe
-from dg_vision.storage.image_store import save_image
+from dg_vision.storage.image_store import load_image, save_image, write_image
 from dg_vision.ui.image_canvas import ImageCanvas
 
 log = logging.getLogger(__name__)
@@ -99,7 +98,7 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
-        image = cv2.imread(path, cv2.IMREAD_COLOR)
+        image = load_image(path)
         if image is None:
             QMessageBox.warning(self, "Open image", "Cannot read this image file.")
             return
@@ -126,10 +125,12 @@ class MainWindow(QMainWindow):
             self, "Save result", "result.png", "PNG (*.png);;JPEG (*.jpg *.jpeg)"
         )
         if path:
-            if not cv2.imwrite(path, self.current_image):
-                QMessageBox.warning(self, "Save result", "Could not save image.")
-            else:
+            try:
+                write_image(path, self.current_image)
                 self.statusBar().showMessage(f"Saved: {path}")
+            except Exception as exc:
+                log.exception("Could not save result image")
+                QMessageBox.warning(self, "Save result", str(exc))
 
     def start_camera(self):
         if self.worker is not None and self.worker.isRunning():
