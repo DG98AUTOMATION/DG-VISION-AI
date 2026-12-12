@@ -203,9 +203,11 @@ class MainWindow(QMainWindow):
     def stop_camera(self):
         if self.worker is not None:
             worker = self.worker
-            worker.stop()
-            if not worker.isRunning():
+            stopped = worker.stop()
+            if stopped:
                 self.worker = None
+            else:
+                self.statusBar().showMessage("Camera is still stopping; wait for the driver to release the frame read.")
         self.statusBar().showMessage("Camera stopped")
 
     def capture_frame(self):
@@ -474,6 +476,10 @@ class MainWindow(QMainWindow):
             return
         self.settings.setValue("camera_index", self.camera_index.value())
         self.stop_camera()
+        if self.worker is not None and self.worker.isRunning():
+            QMessageBox.warning(self, "Camera", "The camera driver is still responding. Wait for it to stop before closing.")
+            event.ignore()
+            return
         if self.plc_worker is not None and self.plc_worker.isRunning():
             self.plc_worker.wait(3000)
         if self.ai_worker is not None and self.ai_worker.isRunning():
