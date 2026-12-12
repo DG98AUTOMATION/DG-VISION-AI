@@ -63,6 +63,8 @@ class DatasetManager:
             raise ValueError("Select an existing supported image file")
         if not label.is_file() or label.suffix.lower() != ".txt":
             raise ValueError("Select the matching YOLO .txt label file")
+        if label.stem != image.stem:
+            raise ValueError("The YOLO label filename must match the image filename stem")
         self.validate_label(label)
         try:
             with Image.open(image) as source:
