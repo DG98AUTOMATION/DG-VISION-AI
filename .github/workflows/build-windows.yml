@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Build Windows application
-        run: pyinstaller --noconfirm --clean --windowed --onedir --name DG-Vision-Studio-AI main.py
+        run: pyinstaller --noconfirm --clean --windowed --onedir --collect-all onnxruntime --name DG-Vision-Studio-AI main.py
 
       - name: Smoke test packaged EXE
         shell: pwsh
