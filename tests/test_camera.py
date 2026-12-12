@@ -59,3 +59,17 @@ def test_camera_adapter_returns_false_when_device_is_unavailable(monkeypatch):
 def test_camera_read_without_open_returns_false():
     camera = OpenCVCamera(index=0)
     assert camera.read() == (False, None)
+
+
+def test_camera_uses_platform_default_backend_on_linux(monkeypatch):
+    fake = FakeCapture()
+    calls = []
+    monkeypatch.setattr("dg_vision.camera.opencv_camera.platform.system", lambda: "Linux")
+    monkeypatch.setattr(
+        "dg_vision.camera.opencv_camera.cv2.VideoCapture",
+        lambda *args: calls.append(args) or fake,
+    )
+    camera = OpenCVCamera(index=2)
+    assert camera.open()
+    assert calls == [(2,)]
+    camera.close()
