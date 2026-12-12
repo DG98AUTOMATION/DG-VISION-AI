@@ -2,15 +2,16 @@
 
 Industrial machine-vision desktop application built with Python and PySide6.
 
-## Phase 1
+## Current Phase 1 features
 - USB camera and DroidCam support through OpenCV
 - Open, display and save images
+- Windows-safe image loading and saving for Vietnamese and other Unicode file paths
 - Grayscale, Gaussian blur, threshold and Canny processing
 - Recipe save/load (JSON)
 - Multi-ROI data model and interactive ROI overlay
 - Background camera capture thread
-- Logging and automated test suite
-- GitHub Actions Windows x64 EXE build and packaged-app smoke test
+- Timestamped image capture and application logging
+- Automated unit, GUI workflow and packaged-EXE smoke tests
 
 ## Requirements
 - Windows 10/11 x64
@@ -32,7 +33,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 python -m pytest -q
 ```
 
-The automated suite checks image processing, GUI initialization, image display/update, ROI list synchronization, Recipe save/load and captured-image persistence.
+The automated suite checks image-processing operations and invalid inputs, camera adapter behavior with a mocked device, GUI initialization, image display, image open/save/cancel workflows, ROI list synchronization, Recipe save/load, capture persistence, and Unicode image paths.
 
 ## Build and verify the Windows EXE
 GitHub Actions runs this release gate on every push to the main branch:
@@ -55,4 +56,11 @@ pip install pyinstaller
 pyinstaller --noconfirm --clean --windowed --onedir --name DG-Vision-Studio-AI main.py
 ```
 
-The application is still in Phase 1. Industrial camera SDKs, AI inference/training and PLC communication are planned for later phases and are not represented as implemented features.
+## Roadmap
+- Phase 2: AI inference engine and model management
+- Phase 3: Mitsubishi PLC communication with safe, configurable I/O mapping
+- Phase 4: Dataset management and model training workflow
+- Phase 5: Advanced inspection tools and industrial camera SDK adapters
+- Phase 6: Production deployment, diagnostics and release hardening
+
+PLC outputs remain disabled until a real PLC connection and I/O mapping are explicitly configured and validated. CI tests do not claim physical camera or PLC validation.
