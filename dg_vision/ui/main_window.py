@@ -445,6 +445,34 @@ class MainWindow(QMainWindow):
         log.error("YOLO training failed: %s", message)
         QMessageBox.warning(self, "Training", message)
 
+    def read_plc_words(self):
+        host = self.plc_host.text().strip()
+        if not host:
+            QMessageBox.information(self, "PLC", "Enter the PLC IP address first.")
+            return
+        if self.plc_worker is not None and self.plc_worker.isRunning():
+            return
+        self.plc_read_button.setEnabled(False)
+        self.plc_worker = PlcReadWorker(
+            host, self.plc_port.value(), self.plc_address.value(), self.plc_count.value(), self
+        )
+        self.plc_worker.completed.connect(self.on_plc_read_completed)
+        self.plc_worker.failed.connect(self.on_plc_read_failed)
+        self.plc_worker.finished.connect(lambda: self.plc_read_button.setEnabled(True))
+        self.plc_worker.start()
+        self.statusBar().showMessage("Reading PLC D registers...")
+
+    def on_plc_read_completed(self, values):
+        address = self.plc_address.value()
+        message = f"D{address}: " + ", ".join(str(value) for value in values)
+        self.statusBar().showMessage(message)
+        log.info("PLC read completed: %s", message)
+
+    def on_plc_read_failed(self, message):
+        self.statusBar().showMessage("PLC read failed")
+        log.warning("PLC read failed: %s", message)
+        QMessageBox.warning(self, "PLC read", message)
+
     def analyze_rois(self):
         if self.source_image is None:
             QMessageBox.information(self, "ROI analysis", "Open an image or start the camera first.")
