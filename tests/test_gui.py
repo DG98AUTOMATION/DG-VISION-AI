@@ -18,6 +18,10 @@ def test_main_window_initializes(qapp):
         assert window.centralWidget() is not None
         assert window.windowTitle() == "DG Vision Studio AI"
         assert window.canvas is not None
+        assert hasattr(window, "read_plc_words")
+        assert hasattr(window, "start_genicam_camera")
+        assert hasattr(window, "prepare_dataset")
+        assert hasattr(window, "export_diagnostics_dialog")
     finally:
         window.close()
 
