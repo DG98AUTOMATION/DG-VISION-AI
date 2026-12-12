@@ -28,22 +28,24 @@ def collect_diagnostics() -> dict:
     try:
         import PySide6
         data["pyside6"] = PySide6.__version__
-    except ImportError:
+    except Exception as exc:
         data["pyside6"] = None
+        data["pyside6_error"] = str(exc)
     try:
         import onnxruntime
         data["onnxruntime"] = onnxruntime.__version__
         data["onnx_providers"] = onnxruntime.get_available_providers()
-    except ImportError:
+    except Exception as exc:
         data["onnxruntime"] = None
         data["onnx_providers"] = []
+        data["onnxruntime_error"] = str(exc)
     try:
         import psutil
         data["memory"] = {
             "total_bytes": psutil.virtual_memory().total,
             "available_bytes": psutil.virtual_memory().available,
         }
-    except ImportError:
+    except Exception:
         data["memory"] = None
     return data
 
