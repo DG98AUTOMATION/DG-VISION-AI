@@ -6,6 +6,10 @@ on:
     branches: [main, master]
     tags: ["v*"]
 
+concurrency:
+  group: dg-vision-studio-ai-windows-build
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
