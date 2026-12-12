@@ -109,6 +109,8 @@ class OnnxDetectionEngine:
                 width: int, height: int) -> list[Detection]:
         values = np.asarray(output)
         values = np.squeeze(values)
+        if values.ndim == 1:
+            values = values.reshape(1, -1)
         if values.ndim != 2:
             raise ValueError(f"Unsupported detection output shape: {output.shape}")
         # YOLOv8 exports are commonly [4+classes, anchors]; transpose to [anchors, attrs].
