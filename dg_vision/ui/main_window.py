@@ -5,11 +5,14 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFormLayout, QLabel, QMainWindow, QMessageBox,
     QPushButton, QSpinBox, QStatusBar, QToolBar, QVBoxLayout, QHBoxLayout,
-    QWidget,
+    QWidget, QLineEdit, QSettings,
 )
 
 from dg_vision.ai.inference import OnnxDetectionEngine, annotate_detections
 from dg_vision.ai.model_registry import ModelRegistry
+from dg_vision.plc.worker import PlcReadWorker
+from dg_vision.utils.diagnostics import export_diagnostics
+from dg_vision.utils.paths import get_app_data_dir
 from dg_vision.camera.opencv_camera import OpenCVCamera
 from dg_vision.camera.worker import CameraWorker
 from dg_vision.core.models import Recipe, Roi
@@ -22,7 +25,7 @@ log = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, app_data_dir: str | Path | None = None):
         super().__init__()
         self.setWindowTitle("DG Vision Studio AI")
         self.resize(1280, 800)
@@ -30,7 +33,11 @@ class MainWindow(QMainWindow):
         self.source_image = None
         self.rois: list[Roi] = []
         self.worker: CameraWorker | None = None
-        self.model_registry = ModelRegistry()
+        self.app_data_dir = Path(app_data_dir) if app_data_dir else get_app_data_dir()
+        self.app_data_dir.mkdir(parents=True, exist_ok=True)
+        self.settings = QSettings("DG98AUTOMATION", "DG Vision Studio AI")
+        self.model_registry = ModelRegistry(self.app_data_dir / "models")
+        self.plc_worker: PlcReadWorker | None = None
         self.ai_engine: OnnxDetectionEngine | None = None
         self.ai_model_name: str | None = None
         self._build_ui()
@@ -48,6 +55,7 @@ class MainWindow(QMainWindow):
             ("Load Recipe", self.load_recipe_dialog),
             ("Load AI Model", self.load_ai_model),
             ("Run AI", self.run_ai_inference),
+            ("Export Diagnostics", self.export_diagnostics_dialog),
         ]
         for label, callback in actions:
             action = QAction(label, self)
@@ -73,9 +81,31 @@ class MainWindow(QMainWindow):
         form = QFormLayout()
         self.camera_index = QSpinBox()
         self.camera_index.setRange(0, 16)
-        self.camera_index.setValue(0)
+        self.camera_index.setValue(int(self.settings.value("camera_index", 0)))
         form.addRow("Device index", self.camera_index)
         panel.addLayout(form)
+
+        panel.addWidget(QLabel("<b>MITSUBISHI PLC (READ ONLY)</b>"))
+        self.plc_host = QLineEdit()
+        self.plc_host.setPlaceholderText("PLC IP address")
+        self.plc_port = QSpinBox()
+        self.plc_port.setRange(1, 65535)
+        self.plc_port.setValue(5000)
+        self.plc_address = QSpinBox()
+        self.plc_address.setRange(0, 0xFFFFFF)
+        self.plc_address.setValue(0)
+        self.plc_count = QSpinBox()
+        self.plc_count.setRange(1, 120)
+        self.plc_count.setValue(1)
+        plc_form = QFormLayout()
+        plc_form.addRow("IP address", self.plc_host)
+        plc_form.addRow("TCP port", self.plc_port)
+        plc_form.addRow("Start D", self.plc_address)
+        plc_form.addRow("Word count", self.plc_count)
+        panel.addLayout(plc_form)
+        self.plc_read_button = QPushButton("Read PLC D registers")
+        self.plc_read_button.clicked.connect(self.read_plc_words)
+        panel.addWidget(self.plc_read_button)
 
         panel.addWidget(QLabel("<b>REGIONS OF INTEREST</b>"))
         draw_roi = QPushButton("Draw ROI (drag)")
@@ -170,7 +200,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Capture", "No camera frame available.")
             return
         try:
-            path = save_image(self.source_image)
+            path = save_image(self.source_image, self.app_data_dir / "captures")
             self.statusBar().showMessage(f"Captured: {path}")
         except Exception as exc:
             QMessageBox.critical(self, "Capture error", str(exc))
@@ -274,6 +304,51 @@ class MainWindow(QMainWindow):
             log.exception("AI inference failed")
             QMessageBox.critical(self, "AI inference", str(exc))
 
+    def read_plc_words(self):
+        host = self.plc_host.text().strip()
+        if not host:
+            QMessageBox.information(self, "PLC", "Enter the PLC IP address first.")
+            return
+        if self.plc_worker is not None and self.plc_worker.isRunning():
+            return
+        self.plc_read_button.setEnabled(False)
+        self.plc_worker = PlcReadWorker(
+            host, self.plc_port.value(), self.plc_address.value(), self.plc_count.value(), self
+        )
+        self.plc_worker.completed.connect(self.on_plc_read_completed)
+        self.plc_worker.failed.connect(self.on_plc_read_failed)
+        self.plc_worker.finished.connect(lambda: self.plc_read_button.setEnabled(True))
+        self.plc_worker.start()
+        self.statusBar().showMessage("Reading PLC D registers...")
+
+    def on_plc_read_completed(self, values):
+        address = self.plc_address.value()
+        message = f"D{address}: " + ", ".join(str(value) for value in values)
+        self.statusBar().showMessage(message)
+        log.info("PLC read completed: %s", message)
+
+    def on_plc_read_failed(self, message):
+        self.statusBar().showMessage("PLC read failed")
+        log.warning("PLC read failed: %s", message)
+        QMessageBox.warning(self, "PLC read", message)
+
+    def export_diagnostics_dialog(self):
+        default_path = self.app_data_dir / "diagnostics.json"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export diagnostics", str(default_path), "JSON (*.json)"
+        )
+        if not path:
+            return
+        try:
+            export_diagnostics(path)
+            self.statusBar().showMessage(f"Diagnostics exported: {path}")
+        except Exception as exc:
+            log.exception("Diagnostics export failed")
+            QMessageBox.warning(self, "Diagnostics", str(exc))
+
     def closeEvent(self, event):
+        self.settings.setValue("camera_index", self.camera_index.value())
         self.stop_camera()
+        if self.plc_worker is not None and self.plc_worker.isRunning():
+            self.plc_worker.wait(3000)
         event.accept()
