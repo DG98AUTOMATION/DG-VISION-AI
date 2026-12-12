@@ -55,3 +55,17 @@ def test_duplicate_sample_names_are_unique(tmp_path):
     second = make_sample(source, "same")
     sample = manager.add_sample(*second)
     assert sample.sample_id == "same_0001"
+
+
+def test_same_stem_different_extension_gets_unique_id(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    manager = DatasetManager(tmp_path / "dataset", ["defect"])
+    first_image, first_label = make_sample(source, "same")
+    manager.add_sample(first_image, first_label)
+    second_image = source / "same.jpg"
+    Image.new("RGB", (80, 60), "white").save(second_image)
+    second_label = source / "same_jpg.txt"
+    second_label.write_text("0 0.5 0.5 0.2 0.2", encoding="utf-8")
+    sample = manager.add_sample(second_image, second_label)
+    assert sample.sample_id == "same_0001"
