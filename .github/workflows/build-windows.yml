@@ -1,4 +1,4 @@
-name: Build and Test DG Vision Studio AI Windows EXE
+name: DG Vision Studio AI — Automated Test Team and Windows Release
 
 on:
   workflow_dispatch:
@@ -14,50 +14,114 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  unit-and-gui-tests:
+    name: QA 1 — Unit, GUI and dataset tests
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
-
-      - name: Install dependencies
+      - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pyinstaller
-
       - name: Compile check
         run: python -m compileall -q dg_vision main.py
-
-      - name: Run unit and GUI integration tests
+      - name: Run full unit and GUI suite
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
 
+  hardware-simulation-tests:
+    name: QA 2 — Camera, GenICam, AI and PLC simulations
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install simulation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run mocked hardware and protocol tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >
+          python -m pytest -q
+          tests/test_camera.py
+          tests/test_camera_worker.py
+          tests/test_harvesters_camera.py
+          tests/test_ai_inference.py
+          tests/test_model_registry.py
+          tests/test_plc_mc_protocol.py
+
+  build-and-smoke:
+    name: Build engineer — Windows EXE and startup test
+    needs: [unit-and-gui-tests, hardware-simulation-tests]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
       - name: Build Windows application
         run: pyinstaller --noconfirm --clean --windowed --onedir --collect-all onnxruntime --name DG-Vision-Studio-AI main.py
-
       - name: Smoke test packaged EXE
         shell: pwsh
         run: ./scripts/smoke_test_exe.ps1
-
       - name: Package application folder
-        if: success()
         run: Compress-Archive -Path dist/DG-Vision-Studio-AI/* -DestinationPath DG-Vision-Studio-AI-Windows-x64.zip
-
       - name: Upload tested EXE artifact
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: DG-Vision-Studio-AI-Windows-x64
           path: DG-Vision-Studio-AI-Windows-x64.zip
           if-no-files-found: error
           retention-days: 30
+
+  release-artifact-audit:
+    name: QA 3 — Release artifact inspection
+    needs: build-and-smoke
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download tested release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: DG-Vision-Studio-AI-Windows-x64
+          path: artifacts
+      - name: Inspect ZIP and required executable
+        shell: pwsh
+        run: |
+          $zip = "artifacts/DG-Vision-Studio-AI-Windows-x64.zip"
+          if (!(Test-Path $zip)) { throw "Release ZIP is missing." }
+          Expand-Archive -Path $zip -DestinationPath "release-check" -Force
+          $exe = Get-ChildItem -Path "release-check" -Filter "DG-Vision-Studio-AI.exe" -Recurse | Select-Object -First 1
+          if (!$exe) { throw "DG Vision Studio AI executable is missing from the ZIP." }
+          $files = Get-ChildItem -Path "release-check" -File -Recurse
+          $totalBytes = ($files | Measure-Object -Property Length -Sum).Sum
+          if ($totalBytes -lt 50000000) { throw "Release payload is unexpectedly small: $totalBytes bytes." }
+          Write-Host "PASS: EXE exists at $($exe.FullName)"
+          Write-Host "PASS: $($files.Count) packaged files, $totalBytes bytes total."
