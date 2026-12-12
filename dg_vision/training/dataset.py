@@ -103,6 +103,10 @@ class DatasetManager:
         validation = samples[:val_count]
         training = samples[val_count:]
         for split, group in (("train", training), ("val", validation)):
+            for folder in (self.root / "images" / split, self.root / "labels" / split):
+                for old_file in folder.iterdir():
+                    if old_file.is_file():
+                        old_file.unlink()
             for sample in group:
                 image_target = self.root / "images" / split / sample.image_path.name
                 label_target = self.root / "labels" / split / sample.label_path.name
