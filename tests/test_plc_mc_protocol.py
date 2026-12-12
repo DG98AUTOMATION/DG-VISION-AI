@@ -25,8 +25,8 @@ class FakeSocket:
         return bytes(result)
 
 
-def make_response(data=b"\x34\x12"):
-    body = b"\x00\x00" + data
+def make_response(data=b"\x34\x12", end_code=0):
+    body = int(end_code).to_bytes(2, "little") + data
     header = b"\xD0\x00\x00\xFF\xFF\x03\x00" + len(body).to_bytes(2, "little")
     return header + body
 
@@ -56,7 +56,7 @@ def test_write_words_encodes_little_endian_payload():
         socket_factory=lambda *a, **k: fake,
     )
     client.write_words(200, [0x1234, 0xABCD])
-    assert fake.sent[23:] == b"\x34\x12\xCD\xAB"
+    assert fake.sent[21:] == b"\x34\x12\xCD\xAB"
 
 
 def test_rejects_non_d_device_and_bad_values():
@@ -68,7 +68,7 @@ def test_rejects_non_d_device_and_bad_values():
 
 
 def test_plc_end_code_is_reported():
-    fake = FakeSocket(make_response(b"\xC0\x00"))
+    fake = FakeSocket(make_response(b"", end_code=0x00C0))
     client = MitsubishiMcClient(
         PlcConnectionSettings("127.0.0.1"),
         socket_factory=lambda *a, **k: fake,
